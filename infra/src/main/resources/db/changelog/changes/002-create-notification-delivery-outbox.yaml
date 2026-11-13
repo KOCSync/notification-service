@@ -1,0 +1,37 @@
+databaseChangeLog:
+  - changeSet:
+      id: 002-create-notification-delivery-outbox
+      author: notification-service
+      changes:
+        - createTable:
+            tableName: notification_delivery_outbox
+            columns:
+              - column: { name: delivery_id, type: uuid, constraints: { primaryKey: true, nullable: false } }
+              - column: { name: notification_id, type: uuid, constraints: { nullable: false } }
+              - column: { name: channel, type: varchar(16), constraints: { nullable: false } }
+              - column: { name: recipient, type: varchar(500), constraints: { nullable: false } }
+              - column: { name: status, type: varchar(16), constraints: { nullable: false } }
+              - column: { name: attempts, type: integer, defaultValueNumeric: 0, constraints: { nullable: false } }
+              - column: { name: next_attempt_at, type: timestamp, constraints: { nullable: false } }
+              - column: { name: lease_until, type: timestamp }
+              - column: { name: provider_message_id, type: varchar(500) }
+              - column: { name: last_error, type: varchar(1000) }
+              - column: { name: created_at, type: timestamp, constraints: { nullable: false } }
+              - column: { name: updated_at, type: timestamp, constraints: { nullable: false } }
+              - column: { name: sent_at, type: timestamp }
+        - addUniqueConstraint:
+            tableName: notification_delivery_outbox
+            columnNames: notification_id, channel, recipient
+            constraintName: uk_notification_delivery_target
+        - createIndex:
+            tableName: notification_delivery_outbox
+            indexName: idx_notification_delivery_pending
+            columns:
+              - column: { name: status }
+              - column: { name: next_attempt_at }
+              - column: { name: lease_until }
+        - createIndex:
+            tableName: notification_delivery_outbox
+            indexName: idx_notification_delivery_notification
+            columns:
+              - column: { name: notification_id }

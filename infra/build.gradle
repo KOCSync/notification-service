@@ -1,0 +1,22 @@
+dependencies {
+    api project(':core')
+
+    implementation 'org.springframework.boot:spring-boot-starter-data-jpa'
+    implementation 'org.liquibase:liquibase-core'
+    implementation 'org.springframework.boot:spring-boot-starter-mail'
+    // jakarta validation cho @ConfigurationProperties (Firebase credentials guard)
+    implementation 'org.springframework.boot:spring-boot-starter-validation'
+    // Firebase Admin SDK - FCM push (init 1 lan trong FirebasePushAdapter)
+    implementation 'com.google.firebase:firebase-admin:9.2.0'
+    implementation 'com.fasterxml.jackson.core:jackson-databind'
+    // Step 10 — Kafka consumer cho topic business.profile.reviewed + DLT recoverer
+    implementation 'org.springframework.kafka:spring-kafka'
+    runtimeOnly 'org.postgresql:postgresql'
+}
+
+// Greenmail - SMTP gia de test GmailSmtpAdapter khong dung mang that
+// (1.6.15: co tren Maven Central, chay Java 17+)
+dependencies {
+    testImplementation 'com.icegreen:greenmail-junit5:2.1.5'
+    testImplementation 'org.mockito:mockito-core'
+}

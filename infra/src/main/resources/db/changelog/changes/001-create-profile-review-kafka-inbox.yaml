@@ -1,0 +1,13 @@
+databaseChangeLog:
+  - changeSet:
+      id: 001-create-profile-review-kafka-inbox
+      author: notification-service
+      changes:
+        - createTable:
+            tableName: profile_review_kafka_inbox
+            columns:
+              - column: { name: event_id, type: uuid, constraints: { primaryKey: true, nullable: false } }
+              - column: { name: source_topic, type: varchar(200), constraints: { nullable: false } }
+              - column: { name: source_partition, type: integer, constraints: { nullable: false } }
+              - column: { name: source_offset, type: bigint, constraints: { nullable: false } }
+              - column: { name: processed_at, type: timestamp, constraints: { nullable: false } }

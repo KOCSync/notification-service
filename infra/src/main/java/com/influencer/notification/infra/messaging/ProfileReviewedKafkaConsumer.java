@@ -1,0 +1,121 @@
+package com.influencer.notification.infra.messaging;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.influencer.notification.core.application.port.in.SendNotificationUseCase;
+import com.influencer.notification.infra.persistence.repository.ProfileReviewKafkaInboxJpaRepository;
+import org.apache.kafka.clients.consumer.ConsumerRecord;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.kafka.annotation.KafkaListener;
+import org.springframework.stereotype.Component;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.util.Map;
+import java.util.UUID;
+
+/**
+ * Step 10 — consumer topic business.profile.reviewed (producer: business-service
+ * outbox). Mac dinh TAT (PROFILE_REVIEW_KAFKA_ENABLED=false) vi duong chinh
+ * hien tai la REST (business-service goi POST /internal/notifications/send).
+ * Bat hai duong cung luc se gui email hai lan — chi bat khi cat chuyen
+ * (PROFILE_REVIEW_REST_ENABLED=false ben business-service).
+ *
+ * Payload: {eventId? khong can, businessId, decision APPROVED|REJECTED,
+ * companyName, ownerUserId, ownerEmail, reason?, adminId, reviewedAt}.
+ * ownerUserId null (ho so cu truoc migration 010) → bo qua, khong DLT.
+ * Decision/JSON sai → IllegalArgumentException → DLT (config ProfileReviewKafkaConfig).
+ */
+@Component
+@ConditionalOnProperty(name = "app.profile-review.kafka-consumer-enabled",
+        havingValue = "true")
+public class ProfileReviewedKafkaConsumer {
+
+    public static final String TOPIC = "business.profile.reviewed";
+    private static final Logger log = LoggerFactory.getLogger(ProfileReviewedKafkaConsumer.class);
+
+    private final SendNotificationUseCase sender;
+    private final ProfileReviewKafkaInboxJpaRepository inbox;
+    private final ObjectMapper mapper = new ObjectMapper();
+
+    public ProfileReviewedKafkaConsumer(SendNotificationUseCase sender,
+                                        ProfileReviewKafkaInboxJpaRepository inbox) {
+        this.sender = sender;
+        this.inbox = inbox;
+    }
+
+    @KafkaListener(topics = TOPIC, groupId = "notification-profile-review")
+    @Transactional
+    public void onEvent(ConsumerRecord<String, String> record) throws Exception {
+        JsonNode node = mapper.readTree(record.value());
+
+        UUID eventId = requiredUuid(node, "eventId");
+        UUID businessId = requiredUuid(node, "businessId");
+        if (record.key() == null || !record.key().equals(businessId.toString())) {
+            throw new IllegalArgumentException("Kafka key khong khop businessId: " + record.key());
+        }
+
+        String companyName = requiredText(node, "companyName");
+        String decision = requiredText(node, "decision");
+        String reason = node.path("reason").asText(null);
+        if (!"APPROVED".equals(decision) && !"REJECTED".equals(decision)) {
+            throw new IllegalArgumentException("Decision khong hop le: " + decision);
+        }
+        if ("REJECTED".equals(decision) && (reason == null || reason.isBlank())) {
+            throw new IllegalArgumentException("REJECTED khong co reason: " + record.value());
+        }
+
+        int claimed = inbox.claimIfAbsent(
+                eventId, record.topic(), record.partition(), record.offset());
+        if (claimed == 0) {
+            log.info("Dedupe: eventId={} business={} source=kafka", eventId, businessId);
+            return;
+        }
+
+        String ownerUserId = node.path("ownerUserId").asText(null);
+        if (ownerUserId == null || ownerUserId.isBlank() || "null".equals(ownerUserId)) {
+            log.info("Bo qua su kien review business {} — khong co owner (ho so cu)",
+                    record.key());
+            return;
+        }
+        String email = node.path("ownerEmail").asText(null);
+        Map<String, String> data = Map.of("businessId", businessId.toString());
+
+        switch (decision) {
+            case "APPROVED" -> sender.send(new SendNotificationUseCase.SendCommand(
+                    UUID.fromString(ownerUserId),
+                    "Hồ sơ doanh nghiệp đã được duyệt",
+                    "Hồ sơ \"" + companyName + "\" của bạn đã được duyệt. Bạn có thể bắt đầu mời KOC "
+                            + "tham gia chiến dịch.",
+                    "BUSINESS_PROFILE_APPROVED", data, email));
+            case "REJECTED" -> {
+                sender.send(new SendNotificationUseCase.SendCommand(
+                        UUID.fromString(ownerUserId),
+                        "Hồ sơ doanh nghiệp bị từ chối",
+                        "Hồ sơ \"" + companyName + "\" của bạn bị từ chối. Lý do: " + reason
+                                + ". Vui lòng chỉnh sửa và gửi duyệt lại.",
+                        "BUSINESS_PROFILE_REJECTED", data, email));
+            }
+            default -> throw new IllegalStateException("Decision da validate nhung khong xu ly: " + decision);
+        }
+        log.info("Processed: business={} decision={} source=kafka", record.key(), decision);
+    }
+
+    private String requiredText(JsonNode node, String field) {
+        String value = node.path(field).asText(null);
+        if (value == null || value.isBlank()) {
+            throw new IllegalArgumentException("Thieu " + field + " trong payload: " + node);
+        }
+        return value;
+    }
+
+    private UUID requiredUuid(JsonNode node, String field) {
+        String value = requiredText(node, field);
+        try {
+            return UUID.fromString(value);
+        } catch (IllegalArgumentException invalid) {
+            throw new IllegalArgumentException(field + " khong phai UUID: " + value, invalid);
+        }
+    }
+}

@@ -1,0 +1,125 @@
+server:
+  port: 8089
+
+spring:
+  application:
+    name: notification-service
+
+  datasource:
+    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/notification_db}
+    username: ${SPRING_DATASOURCE_USERNAME:influencer}
+    password: ${SPRING_DATASOURCE_PASSWORD:influencer123}
+    driver-class-name: org.postgresql.Driver
+    hikari:
+      maximum-pool-size: 5
+      minimum-idle: 1
+      connection-timeout: 5000
+
+  jpa:
+    open-in-view: false
+    hibernate:
+      # Service moi (notification_db) -> update tu tao bang/cot.
+      ddl-auto: update
+    show-sql: false
+    properties:
+      hibernate:
+        format_sql: true
+
+  liquibase:
+    enabled: ${LIQUIBASE_ENABLED:true}
+    change-log: classpath:db/changelog/db.changelog-master.yaml
+
+  # Step 10 — consumer topic business.profile.reviewed. Mac dinh TAT
+  # (PROFILE_REVIEW_KAFKA_ENABLED=false): duong chinh la REST tu business-service.
+  # Bat hai duong cung luc = email hai lan. producer config cho DLT recoverer.
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.apache.kafka.common.serialization.StringSerializer
+      acks: all
+      properties:
+        enable.idempotence: true
+    consumer:
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      auto-offset-reset: earliest
+      enable-auto-commit: false
+    listener:
+      ack-mode: RECORD
+
+app:
+  # Internal API secret — doc tu env NOTIFICATION_INTERNAL_SECRET (bat buoc,
+  # rong -> InternalNotificationController fail-fast khong cho khoi dong).
+  internal:
+    secret: ${NOTIFICATION_INTERNAL_SECRET:}
+  security:
+    jwk-set-uri: ${JWK_SET_URI:http://localhost:8081/.well-known/jwks.json}
+    allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:3000,http://localhost:5173}
+  # Firebase Cloud Messaging — JSON service account toan bo dat trong env
+  # FIREBASE_CREDENTIALS_JSON (start-notification.bat, ngoai repo).
+  # Rong -> FirebasePushAdapter chay disabled mode (push bo qua, van luu DB).
+  firebase:
+    enabled: ${FIREBASE_ENABLED:false}
+    credentials-json: ${FIREBASE_CREDENTIALS_JSON:}
+  # Email SMTP (Gmail) — kenh email notification-service. enabled=false
+  # (default dev) -> GmailSmtpAdapter no-op; enabled=true thieu host/password
+  # -> fail-fast. EMAIL_PASSWORD CHI qua env (Gmail app password) — khong co mac dinh.
+  # Timeout ms: connection/read/write la timeout socket; total-timeout-ms la
+  # deadline TONG cho lan gui (het deadline KHONG huy loi gui — thread van chay,
+  # thu co the di sau do -> row UNCERTAIN co the chuyen SENT; phai < lease 90s).
+  # from: dia chi From rieng (de rong -> dung username). Gmail co the ghi de
+  # From neu email khong phai alias da xac minh.
+  email:
+    host: ${EMAIL_HOST:smtp.gmail.com}
+    port: ${EMAIL_PORT:587}
+    username: ${EMAIL_USERNAME:}
+    password: ${EMAIL_PASSWORD:}
+    start-tls: ${EMAIL_STARTTLS:true}
+    enabled: ${EMAIL_ENABLED:false}
+    connection-timeout: ${EMAIL_CONNECTION_TIMEOUT:5000}
+    read-timeout: ${EMAIL_READ_TIMEOUT:10000}
+    write-timeout: ${EMAIL_WRITE_TIMEOUT:10000}
+    total-timeout-ms: ${EMAIL_TOTAL_TIMEOUT:60000}
+    from-email: ${EMAIL_FROM:}
+    from-name: ${EMAIL_FROM_NAME:Influencer Marketing}
+  # Step 10 — consumer Kafka cho su kien review ho so. Mac dinh false;
+  # bat khi cat chuyen (business-service se tat PROFILE_REVIEW_REST_ENABLED).
+  profile-review:
+    kafka-consumer-enabled: ${PROFILE_REVIEW_KAFKA_ENABLED:false}
+  delivery-outbox:
+    publish-delay-ms: ${NOTIFICATION_DELIVERY_PUBLISH_DELAY_MS:1000}
+    sweep-delay-ms: ${NOTIFICATION_DELIVERY_SWEEP_DELAY_MS:30000}
+    cleanup-delay-ms: ${NOTIFICATION_DELIVERY_CLEANUP_DELAY_MS:3600000}
+    # Batch-size 1 de bat invariant: batch-size * total-timeout-ms < lease
+    # (1 * 60000 = 60000 < 90000). publishPending claim ca batch roi xu ly
+    # TUAN TU; lease gan cho moi row NGAY LUC claim — batch lon (SMTP ~24s/lan,
+    # deadline 60s) lam row cuoi batch cho vuot lease -> sweep danh dau
+    # UNCERTAIN oan. Env NOTIFICATION_DELIVERY_BATCH_SIZE co the ghi de gia
+    # tri nay — boot guard DeliveryOutboxBatchInvariantGuard (infra) chan
+    # moi truong hop vi pham invariant khi khoi dong; YmlConfigGuardTest
+    # yml_matchBatchSizeInvariant kiem default trong yml.
+    batch-size: ${NOTIFICATION_DELIVERY_BATCH_SIZE:1}
+    max-attempts: ${NOTIFICATION_DELIVERY_MAX_ATTEMPTS:5}
+    # Lease 90s > TONG thoi gian loi goi gateway do that (SMTP ~24s cho
+    # Mailtrap STARTTLS, n=3; timeout 10s cua SMTP la per-socket-read,
+    # khong phai tong; FCM HTTP 20s) de sweep khong danh dau UNCERTAIN
+    # oan cac lan gui dang chay binh thuong.
+    lease: ${NOTIFICATION_DELIVERY_LEASE:90s}
+    retention: ${NOTIFICATION_DELIVERY_RETENTION:30d}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      probes:
+        enabled: true
+
+springdoc:
+  api-docs:
+    path: /v3/api-docs
+  swagger-ui:
+    path: /swagger-ui.html
