@@ -89,8 +89,10 @@ rồi DLT.
 Quan trọng (chi tiết đầy đủ trong `.env.example` ở **workspace root** — copy
 thành `.env`, nằm ngoài git):
 
-- `SPRING_DATASOURCE_URL` / `SPRING_DATASOURCE_PASSWORD` — PostgreSQL
-  `notification_db`; mặc định dev user `influencer`.
+- `DB_URL` / `DB_USERNAME` / `DB_PASSWORD` — PostgreSQL `notification_db`;
+  mặc định dev user `influencer`.
+- `LIQUIBASE_ENABLED` — mặc định `false` (format thống nhất với
+  identity-service); bật `true` khi chạy local/1 replica để service tự migrate.
 - `NOTIFICATION_INTERNAL_SECRET` — secret RIÊNG của notification, verify
   `/api/v1/internal/**` (rỗng → fail-fast lúc boot).
 - `EMAIL_ENABLED` — mặc định `false` (SMTP no-op, vẫn lưu DB `SKIPPED`).

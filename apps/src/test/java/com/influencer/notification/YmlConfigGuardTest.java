@@ -36,7 +36,7 @@ class YmlConfigGuardTest {
         assertThat(loadYml().getProperty("spring.datasource.url"))
                 .as("spring.datasource.url phai co placeholder env de override "
                         + "(may local can 127.0.0.1 thay localhost - IPv6 treo)")
-                .contains("${SPRING_DATASOURCE_URL:");
+                .contains("${DB_URL:");
     }
 
     @Test

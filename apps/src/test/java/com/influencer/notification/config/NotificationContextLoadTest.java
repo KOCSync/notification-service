@@ -32,7 +32,7 @@ class NotificationContextLoadTest {
         registry.add("spring.datasource.url",
                 () -> "jdbc:postgresql://127.0.0.1:5432/notification_db");
         registry.add("spring.datasource.password",
-                () -> System.getenv().getOrDefault("SPRING_DATASOURCE_PASSWORD", "influencer123"));
+                () -> System.getenv().getOrDefault("DB_PASSWORD", "influencer123"));
         registry.add("app.internal.secret", () -> "test-internal-secret");
     }
 
