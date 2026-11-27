@@ -17,6 +17,12 @@ public interface GetNotificationQuery {
      */
     Notification markRead(UUID userId, UUID notificationId);
 
+    /** So thong bao chua doc cua user. */
+    long unreadCount(UUID userId);
+
+    /** Danh dau tat ca thong bao cua user la da doc. */
+    void markAllRead(UUID userId);
+
     record NotificationPage(List<Notification> content, long totalElements, int page, int size) {
     }
 }

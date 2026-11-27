@@ -13,4 +13,6 @@ public interface NotificationJpaRepository extends JpaRepository<NotificationJpa
     Optional<NotificationJpaEntity> findByIdAndUserId(UUID id, UUID userId);
 
     Page<NotificationJpaEntity> findByUserIdOrderByCreatedAtDesc(UUID userId, Pageable pageable);
+
+    long countByUserIdAndIsReadFalse(UUID userId);
 }

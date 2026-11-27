@@ -91,6 +91,25 @@ public class NotificationService implements SendNotificationUseCase, GetNotifica
         return notifications.save(notification);
     }
 
+    @Override
+    public long unreadCount(UUID userId) {
+        return notifications.countUnreadByUserId(userId);
+    }
+
+    @Override
+    public void markAllRead(UUID userId) {
+        int page = 0;
+        List<Notification> batch;
+        do {
+            batch = notifications.findByUserId(userId, page * 100, 100);
+            for (Notification n : batch) {
+                n.markRead();
+                notifications.save(n);
+            }
+            page++;
+        } while (batch.size() == 100);
+    }
+
     /** JSON toan bo String-String — core khong dung Jackson (pure Java). */
     private static String toJson(Map<String, String> data) {
         if (data == null || data.isEmpty()) {

@@ -16,4 +16,6 @@ public interface NotificationRepositoryPort {
     List<Notification> findByUserId(UUID userId, int offset, int limit);
 
     long countByUserId(UUID userId);
+
+    long countUnreadByUserId(UUID userId);
 }

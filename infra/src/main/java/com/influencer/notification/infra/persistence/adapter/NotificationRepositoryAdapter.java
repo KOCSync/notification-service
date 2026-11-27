@@ -55,4 +55,9 @@ public class NotificationRepositoryAdapter implements NotificationRepositoryPort
     public long countByUserId(UUID userId) {
         return repository.findByUserIdOrderByCreatedAtDesc(userId, PageRequest.of(0, 1)).getTotalElements();
     }
+
+    @Override
+    public long countUnreadByUserId(UUID userId) {
+        return repository.countByUserIdAndIsReadFalse(userId);
+    }
 }

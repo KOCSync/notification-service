@@ -212,6 +212,11 @@ class NotificationServiceTest {
         public long countByUserId(UUID userId) {
             return store.stream().filter(n -> n.getUserId().equals(userId)).count();
         }
+
+        @Override
+        public long countUnreadByUserId(UUID userId) {
+            return store.stream().filter(n -> n.getUserId().equals(userId) && !n.isRead()).count();
+        }
     }
 
     private static final class InMemoryDeviceTokens implements DeviceTokenRepositoryPort {

@@ -8,6 +8,7 @@ import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -40,5 +41,15 @@ public class NotificationController {
             @PathVariable UUID id) {
         UUID userId = UUID.fromString(jwt.getSubject());
         return NotificationResponse.from(query.markRead(userId, id));
+    }
+
+    @GetMapping("/unread-count")
+    public long unreadCount(@AuthenticationPrincipal Jwt jwt) {
+        return query.unreadCount(UUID.fromString(jwt.getSubject()));
+    }
+
+    @PostMapping("/read-all")
+    public void markAllRead(@AuthenticationPrincipal Jwt jwt) {
+        query.markAllRead(UUID.fromString(jwt.getSubject()));
     }
 }
