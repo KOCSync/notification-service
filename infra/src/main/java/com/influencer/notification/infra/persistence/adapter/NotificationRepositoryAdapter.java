@@ -58,6 +58,6 @@ public class NotificationRepositoryAdapter implements NotificationRepositoryPort
 
     @Override
     public long countUnreadByUserId(UUID userId) {
-        return repository.countByUserIdAndIsReadFalse(userId);
+        return repository.countByUserIdAndReadFalse(userId);
     }
 }
