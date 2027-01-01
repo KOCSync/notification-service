@@ -117,7 +117,7 @@ public class GlobalExceptionHandler {
     private static String codeForStatus(HttpStatusCode status) {
         for (ErrorCode code : ErrorCode.values()) {
             if (code.getStatus().value() == status.value() && code != ErrorCode.REQ_001
-                    && code != ErrorCode.NOTI_002) {
+                    && code != ErrorCode.NOTI_002 && code != ErrorCode.NOTI_003) {
                 return code.getCode();
             }
         }
