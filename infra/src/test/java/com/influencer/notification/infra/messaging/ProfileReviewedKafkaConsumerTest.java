@@ -251,13 +251,13 @@ class ProfileReviewedKafkaConsumerTest {
 
     // ===== message exception khong lo payload / ownerEmail =====
 
-    private static final String SECRET_EMAIL = "secret.owner@example.test";
+    private static final String PII_EMAIL_FIXTURE = "secret.owner@example.test";
 
     @Test
     void rejectedKhongReason_messageKhongChuaPayload() {
         UUID businessId = UUID.randomUUID();
         assertThatThrownBy(() -> consumer.onEvent(record(businessId.toString(),
-                payload(businessId, "REJECTED", UUID.randomUUID(), null, "\"" + SECRET_EMAIL + "\""))))
+                payload(businessId, "REJECTED", UUID.randomUUID(), null, "\"" + PII_EMAIL_FIXTURE + "\""))))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageStartingWith("REJECTED khong co reason")
                 .hasMessageContaining("ownerEmail")
@@ -270,7 +270,7 @@ class ProfileReviewedKafkaConsumerTest {
     void thieuField_messageChiCoTenKey() {
         UUID businessId = UUID.randomUUID();
         String noCompany = "{\"eventId\":\"" + UUID.randomUUID() + "\",\"businessId\":\"" + businessId
-                + "\",\"decision\":\"APPROVED\",\"ownerEmail\":\"" + SECRET_EMAIL + "\"}";
+                + "\",\"decision\":\"APPROVED\",\"ownerEmail\":\"" + PII_EMAIL_FIXTURE + "\"}";
         assertThatThrownBy(() -> consumer.onEvent(record(businessId.toString(), noCompany)))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageStartingWith("Thieu companyName")
@@ -280,7 +280,7 @@ class ProfileReviewedKafkaConsumerTest {
 
     @Test
     void uuidSai_messageKhongInGiaTri() {
-        String badUuid = "{\"eventId\":\"" + SECRET_EMAIL + "\"}";
+        String badUuid = "{\"eventId\":\"" + PII_EMAIL_FIXTURE + "\"}";
         assertThatThrownBy(() -> consumer.onEvent(record("k", badUuid)))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageStartingWith("eventId khong phai UUID")
@@ -289,7 +289,7 @@ class ProfileReviewedKafkaConsumerTest {
 
     @Test
     void jsonHong_coEmail_messageKhongChuaSource() {
-        String broken = "{\"ownerEmail\":\"" + SECRET_EMAIL + "\", hong";
+        String broken = "{\"ownerEmail\":\"" + PII_EMAIL_FIXTURE + "\", hong";
         assertThatThrownBy(() -> consumer.onEvent(record("k", broken)))
                 // IllegalArgumentException -> khong retry, vao thang DLT; khong kem cause (token loi).
                 .isExactlyInstanceOf(IllegalArgumentException.class)
@@ -311,7 +311,7 @@ class ProfileReviewedKafkaConsumerTest {
     void ownerUserIdSaiUuid_messageKhongInGiaTri() {
         UUID businessId = UUID.randomUUID();
         String p = payload(businessId, "APPROVED", null, null).replace("\"ownerUserId\":null",
-                "\"ownerUserId\":\"" + SECRET_EMAIL + "\"");
+                "\"ownerUserId\":\"" + PII_EMAIL_FIXTURE + "\"");
         assertThatThrownBy(() -> consumer.onEvent(record(businessId.toString(), p)))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageStartingWith("ownerUserId khong phai UUID")
