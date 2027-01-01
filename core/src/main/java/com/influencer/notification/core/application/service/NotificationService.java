@@ -77,8 +77,13 @@ public class NotificationService implements SendNotificationUseCase, GetNotifica
         Objects.requireNonNull(userId, "userId");
         int safePage = Math.max(page, 0);
         int safeSize = Math.min(Math.max(size, 1), 100);
+        // page*size tinh bang long: tran int -> offset am xuong DB. Vuot Integer.MAX_VALUE -> 400.
+        long offset = (long) safePage * safeSize;
+        if (offset > Integer.MAX_VALUE) {
+            throw new IllegalArgumentException("page is too large");
+        }
         List<Notification> content = notifications.findByUserId(
-                userId, safePage * safeSize, safeSize);
+                userId, (int) offset, safeSize);
         return new NotificationPage(content, notifications.countByUserId(userId), safePage, safeSize);
     }
 
@@ -129,7 +134,32 @@ public class NotificationService implements SendNotificationUseCase, GetNotifica
         return sb.append('}').toString();
     }
 
-    private static String escape(String value) {
-        return value.replace("\\", "\\\\").replace("\"", "\\\"");
+    /**
+     * Escape chuoi JSON theo RFC 8259 muc 7: dau nhay kep, backslash va moi ky tu dieu khien
+     * U+0000..U+001F (truoc day chi escape nhay kep/backslash -> xuong dong, tab lam hong JSON cot data).
+     * Tu escape de core giu pure Java (khong Jackson); format luu giu nguyen {"k":"v",...}.
+     */
+    static String escape(String value) {
+        StringBuilder sb = new StringBuilder(value.length() + 8);
+        for (int i = 0; i < value.length(); i++) {
+            char c = value.charAt(i);
+            switch (c) {
+                case '"' -> sb.append("\\\"");
+                case '\\' -> sb.append("\\\\");
+                case '\n' -> sb.append("\\n");
+                case '\r' -> sb.append("\\r");
+                case '\t' -> sb.append("\\t");
+                case '\b' -> sb.append("\\b");
+                case '\f' -> sb.append("\\f");
+                default -> {
+                    if (c < 0x20) {
+                        sb.append(String.format("\\u%04x", (int) c));
+                    } else {
+                        sb.append(c);
+                    }
+                }
+            }
+        }
+        return sb.toString();
     }
 }

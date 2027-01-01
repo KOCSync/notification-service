@@ -23,7 +23,7 @@ import java.util.Locale;
 /**
  * Resource server: chi verify chu ky + han token do identity-service cap
  * (RS256 JWKS), khong tra DB user. Internal route /api/v1/internal/**
- * permitAll — secret check trong controller (constant-time).
+ * permitAll — secret check o InternalSecretInterceptor (truoc @Valid) + controller (constant-time).
  */
 @Configuration
 @EnableMethodSecurity

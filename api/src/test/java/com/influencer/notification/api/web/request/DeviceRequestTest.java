@@ -1,7 +1,6 @@
 package com.influencer.notification.api.web.request;
 
 import com.influencer.notification.core.domain.model.DeviceToken;
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -156,7 +155,6 @@ class DeviceRequestTest extends ApiWebMvcTestBase {
         }
 
         @Test
-        @Disabled("BUG: token không có @Size(max=500) nhưng cột device_tokens.token length=500 -> 501 ký tự lỗi DB (500)")
         void token501KyTu_400() throws Exception {
             register("{\"token\":\"" + "a".repeat(501) + "\"}").andExpect(validation());
         }

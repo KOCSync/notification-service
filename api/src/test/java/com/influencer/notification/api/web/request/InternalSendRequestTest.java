@@ -5,7 +5,6 @@ import com.influencer.notification.core.domain.model.Notification;
 import com.influencer.notification.core.domain.model.NotificationChannel;
 import com.influencer.notification.core.domain.model.NotificationDelivery;
 import com.influencer.notification.core.domain.model.NotificationType;
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -298,7 +297,6 @@ class InternalSendRequestTest extends ApiWebMvcTestBase {
 
         @ParameterizedTest
         @ValueSource(strings = {"text/plain", "application/xml"})
-        @Disabled("BUG: Content-Type không hỗ trợ rơi vào handler Throwable -> 500 SYS_001 thay vì 415")
         void contentTypeSai_415(String contentType) throws Exception {
             mvc.perform(post(URL).header(SECRET_HEADER, INTERNAL_SECRET).contentType(contentType)
                             .content(valid(null)))
@@ -306,14 +304,6 @@ class InternalSendRequestTest extends ApiWebMvcTestBase {
         }
 
         @Test
-        void contentTypeSai_hanhViHienTai_500() throws Exception {
-            mvc.perform(post(URL).header(SECRET_HEADER, INTERNAL_SECRET).contentType("text/plain")
-                            .content(valid(null)))
-                    .andExpect(error(500, "SYS_001"));
-        }
-
-        @Test
-        @Disabled("BUG: email không được validate định dạng — 'not-an-email' vẫn được queue gửi SMTP")
         void emailSaiDinhDang_400() throws Exception {
             send(valid("\"email\":\"not-an-email\"")).andExpect(validation())
                     .andExpect(jsonPath("$.errors.email").exists());
@@ -321,7 +311,6 @@ class InternalSendRequestTest extends ApiWebMvcTestBase {
         }
 
         @Test
-        @Disabled("BUG: data chứa ký tự điều khiển (\\n, \\t) không được escape -> cột data lưu JSON hỏng, FE parse lỗi")
         void dataCoXuongDong_luuJsonHopLe() throws Exception {
             send(valid("\"data\":{\"note\":\"dong1\\ndong2\\tx\"}")).andExpect(status().isOk());
             String data = savedNotification().getData();
@@ -335,7 +324,6 @@ class InternalSendRequestTest extends ApiWebMvcTestBase {
     class Boundary {
 
         @Test
-        @Disabled("BUG: title không có @Size(max=200) nhưng cột notifications.title length=200 -> 201 ký tự lỗi DB (500)")
         void title201KyTu_400() throws Exception {
             send(body("\"" + USER + "\"", "\"" + "a".repeat(201) + "\"", "\"b\"", null))
                     .andExpect(validation()).andExpect(jsonPath("$.errors.title").exists());
@@ -348,7 +336,6 @@ class InternalSendRequestTest extends ApiWebMvcTestBase {
         }
 
         @Test
-        @Disabled("BUG: email không giới hạn độ dài nhưng cột delivery outbox recipient length=500 -> lỗi DB (500)")
         void email501KyTu_400() throws Exception {
             String email = "a".repeat(489) + "@example.test"; // 502 ký tự
             send(valid("\"email\":\"" + email + "\"")).andExpect(validation());
@@ -396,15 +383,15 @@ class InternalSendRequestTest extends ApiWebMvcTestBase {
         }
 
         @Test
-        void thieuSecret_bodySai_hanhViHienTai_400() throws Exception {
-            // Hiện tại @Valid chạy trước assertSecret -> caller không có secret vẫn thấy chi tiết lỗi validation.
-            mvc.perform(post(URL).contentType(JSON).content("{}")).andExpect(validation());
+        void thieuSecret_bodySai_403() throws Exception {
+            mvc.perform(post(URL).contentType(JSON).content("{}")).andExpect(forbidden());
         }
 
         @Test
-        @Disabled("BUG: kiểm secret sau @Valid — request thiếu/sai secret với body sai nhận 400 + chi tiết field thay vì 403")
-        void thieuSecret_bodySai_403() throws Exception {
-            mvc.perform(post(URL).contentType(JSON).content("{}")).andExpect(forbidden());
+        void saiSecret_jsonHong_403KhongLoChiTiet() throws Exception {
+            mvc.perform(post(URL).header(SECRET_HEADER, "wrong").contentType(JSON).content("{\"userId\":"))
+                    .andExpect(forbidden()).andExpect(jsonPath("$.errors").doesNotExist());
+            verifyNoInteractions(notificationRepo, outbox);
         }
     }
 }
