@@ -34,8 +34,8 @@ class InternalNotificationControllerMaskEmailTest {
 
     @Test
     void domainCoRacPhiaSau_chiGiuDenKyTuLaDauTien() {
-        assertThat(InternalNotificationController.maskEmail("x@gmail.com nguyen.van.a.0901234567"))
-                .isEqualTo("x***@gmail.com (len=35)");
+        assertThat(InternalNotificationController.maskEmail("x@example.test rac.phia.sau.0000"))
+                .isEqualTo("x***@example.test (len=32)");
     }
 
     @Test
