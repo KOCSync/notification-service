@@ -8,11 +8,14 @@ import com.influencer.notification.core.domain.model.NotificationType;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.NullAndEmptySource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.test.web.servlet.ResultActions;
 
 import java.util.List;
@@ -31,6 +34,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 /** POST /api/v1/internal/notifications/send — dữ liệu request đầu vào. */
 @DisplayName("POST /api/v1/internal/notifications/send")
+@ExtendWith(OutputCaptureExtension.class)
 class InternalSendRequestTest extends ApiWebMvcTestBase {
 
     private static final String URL = "/api/v1/internal/notifications/send";
@@ -303,11 +307,63 @@ class InternalSendRequestTest extends ApiWebMvcTestBase {
                     .andExpect(status().isUnsupportedMediaType());
         }
 
-        @Test
-        void emailSaiDinhDang_400() throws Exception {
-            send(valid("\"email\":\"not-an-email\"")).andExpect(validation())
-                    .andExpect(jsonPath("$.errors.email").exists());
+        @ParameterizedTest
+        @ValueSource(strings = {"not-an-email", "a@", "@example.test", "a@@example.test", "a b@example.test",
+                "koc@example..test", "koc@exa mple.test", "koc.@example.test"})
+        void emailSaiDinhDang_200_vanLuuInApp_boKenhEmail(String email) throws Exception {
+            send(valid("\"email\":\"" + email + "\""))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.queued").value(0))
+                    .andExpect(jsonPath("$.status").value("IN_APP_ONLY"))
+                    .andExpect(jsonPath("$.errors").doesNotExist());
+            assertThat(savedNotification().getUserId()).isEqualTo(USER);
             verifyNoInteractions(outbox);
+        }
+
+        @Test
+        void emailSaiDinhDang_logWarnDaChe_khongInEmailDayDu(CapturedOutput output) throws Exception {
+            send(valid("\"email\":\"secretuser@@example.test\"")).andExpect(status().isOk());
+            assertThat(output.getAll())
+                    .contains("Bo kenh email cho userId=" + USER)
+                    .contains("se***")
+                    .doesNotContain("secretuser");
+        }
+
+        @Test
+        void emailSaiDinhDang_coDevice_vanQueuePush_khongQueueEmail() throws Exception {
+            when(deviceRepo.findAllByUserId(USER)).thenReturn(List.of(device(USER, "tok-a")));
+            send(valid("\"email\":\"not-an-email\""))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.queued").value(1))
+                    .andExpect(jsonPath("$.status").value("QUEUED"));
+            assertThat(enqueued()).singleElement().satisfies(d -> {
+                assertThat(d.channel()).isEqualTo(NotificationChannel.PUSH);
+                assertThat(d.recipient()).isEqualTo("tok-a");
+            });
+        }
+
+        @Test
+        void emailSai_nhungFieldKhacSai_van400() throws Exception {
+            // Nới lỏng chỉ áp dụng cho email: title sai vẫn 400, và không có lỗi email trong body.
+            send(body("\"" + USER + "\"", "\"\"", "\"b\"", "\"email\":\"not-an-email\""))
+                    .andExpect(validation())
+                    .andExpect(jsonPath("$.errors.title").exists())
+                    .andExpect(jsonPath("$.errors.email").doesNotExist());
+            verifyNoInteractions(notificationRepo, outbox);
+        }
+
+        @Test
+        void emailSai_typeLa_van400() throws Exception {
+            send(valid("\"email\":\"not-an-email\",\"type\":\"UNKNOWN\"")).andExpect(validation());
+            verifyNoInteractions(notificationRepo, outbox);
+        }
+
+        @Test
+        void emailCoKhoangTrang2Dau_duocStrip_queueEmail() throws Exception {
+            send(valid("\"email\":\"  koc@example.test \"")).andExpect(status().isOk())
+                    .andExpect(jsonPath("$.queued").value(1));
+            assertThat(enqueued()).singleElement()
+                    .satisfies(d -> assertThat(d.recipient()).isEqualTo("koc@example.test"));
         }
 
         @Test
@@ -335,10 +391,66 @@ class InternalSendRequestTest extends ApiWebMvcTestBase {
                     .andExpect(status().isOk());
         }
 
+        /**
+         * Email đúng cú pháp với độ dài local/domain tuỳ ý. Domain gồm các nhãn ≤63 ký tự, kết thúc ".test".
+         * Lưu ý @Email (Hibernate) giới hạn local ≤64 và domain ≤255 → email hợp lệ dài nhất 320 ký tự,
+         * nên mọi email >500 ký tự đều bị bỏ kênh email (dù do @Size hay @Email).
+         */
+        private static String email(int localLen, int domainLen) {
+            StringBuilder d = new StringBuilder();
+            while (d.length() < domainLen - 5) {
+                d.append("b".repeat(62)).append('.');
+            }
+            d.setLength(domainLen - 5);
+            if (d.charAt(d.length() - 1) == '.') {
+                d.setCharAt(d.length() - 1, 'b'); // nhãn cuối thành 63 ký tự, vẫn hợp lệ
+            }
+            String e = "a".repeat(localLen) + "@" + d + ".test";
+            assertThat(e).hasSize(localLen + 1 + domainLen);
+            return e;
+        }
+
         @Test
-        void email501KyTu_400() throws Exception {
-            String email = "a".repeat(489) + "@example.test"; // 502 ký tự
-            send(valid("\"email\":\"" + email + "\"")).andExpect(validation());
+        void emailDaiNhatHopLe_local64_domain255_queueEmail() throws Exception {
+            String e = email(64, 255); // 320 ký tự
+            send(valid("\"email\":\"" + e + "\"")).andExpect(status().isOk())
+                    .andExpect(jsonPath("$.queued").value(1));
+            assertThat(enqueued()).singleElement().satisfies(d -> {
+                assertThat(d.channel()).isEqualTo(NotificationChannel.EMAIL);
+                assertThat(d.recipient()).isEqualTo(e);
+            });
+        }
+
+        @Test
+        void emailLocal65_200_boKenhEmail() throws Exception {
+            send(valid("\"email\":\"" + email(65, 255) + "\"")).andExpect(status().isOk())
+                    .andExpect(jsonPath("$.status").value("IN_APP_ONLY"));
+            verifyNoInteractions(outbox);
+        }
+
+        @Test
+        void emailDomain256_200_boKenhEmail() throws Exception {
+            send(valid("\"email\":\"" + email(64, 256) + "\"")).andExpect(status().isOk())
+                    .andExpect(jsonPath("$.status").value("IN_APP_ONLY"));
+            verifyNoInteractions(outbox);
+        }
+
+        @ParameterizedTest
+        @ValueSource(ints = {500, 501, 502, 2000})
+        void emailRatDai_200_vanLuuInApp_boKenhEmail(int len) throws Exception {
+            send(valid("\"email\":\"" + email(64, len - 65) + "\""))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.status").value("IN_APP_ONLY"))
+                    .andExpect(jsonPath("$.errors").doesNotExist());
+            assertThat(savedNotification().getUserId()).isEqualTo(USER);
+            verifyNoInteractions(outbox);
+        }
+
+        @Test
+        void emailDaiNhatHopLe_coKhoangTrang2Dau_stripRoiNhan() throws Exception {
+            String e = email(64, 255);
+            send(valid("\"email\":\"  " + e + "  \"")).andExpect(status().isOk())
+                    .andExpect(jsonPath("$.queued").value(1));
         }
 
         @Test
