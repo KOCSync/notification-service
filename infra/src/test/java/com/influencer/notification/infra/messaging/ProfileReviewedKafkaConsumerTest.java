@@ -6,6 +6,8 @@ import com.influencer.notification.core.application.port.out.NotificationDeliver
 import com.influencer.notification.core.application.port.out.NotificationRepositoryPort;
 import com.influencer.notification.core.application.service.NotificationService;
 import com.influencer.notification.core.domain.model.DeviceToken;
+import com.influencer.notification.core.domain.model.NotificationChannel;
+import com.influencer.notification.core.domain.model.NotificationDelivery;
 import com.influencer.notification.infra.persistence.repository.ProfileReviewKafkaInboxJpaRepository;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.junit.jupiter.api.BeforeEach;
@@ -160,6 +162,146 @@ class ProfileReviewedKafkaConsumerTest {
                 .isInstanceOf(Exception.class);
         verify(inbox, never()).claimIfAbsent(any(), anyString(), anyInt(), anyLong());
         verify(sender, never()).send(any());
+    }
+
+    // ===== ownerEmail sai -> bo kenh email, van luu in-app (cung luat REST) =====
+
+    private record RealPipe(ProfileReviewedKafkaConsumer consumer, NotificationRepositoryPort notifications,
+                            NotificationDeliveryOutboxPort outbox) {
+    }
+
+    private RealPipe realPipe(UUID ownerId, boolean withDevice) {
+        NotificationRepositoryPort notifications = mock(NotificationRepositoryPort.class);
+        DeviceTokenRepositoryPort deviceTokens = mock(DeviceTokenRepositoryPort.class);
+        NotificationDeliveryOutboxPort outbox = mock(NotificationDeliveryOutboxPort.class);
+        Clock clock = Clock.fixed(Instant.parse("2027-01-01T00:00:00Z"), ZoneOffset.UTC);
+        when(notifications.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
+        when(deviceTokens.findAllByUserId(ownerId)).thenReturn(withDevice
+                ? List.of(DeviceToken.create(ownerId, "fake-fcm-token", "ANDROID", clock.instant()))
+                : List.of());
+        NotificationService real = new NotificationService(notifications, deviceTokens, outbox, clock);
+        return new RealPipe(new ProfileReviewedKafkaConsumer(real, inbox), notifications, outbox);
+    }
+
+    @SuppressWarnings("unchecked")
+    private static List<NotificationDelivery> enqueued(NotificationDeliveryOutboxPort outbox) {
+        ArgumentCaptor<List<NotificationDelivery>> captor = ArgumentCaptor.forClass(List.class);
+        verify(outbox).enqueueAll(captor.capture());
+        return captor.getValue();
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"not-an-email", "a@@example.test",
+            "koc@example..test", "a b@example.test"})
+    void ownerEmailSaiDinhDang_vanLuuInApp_khongQueueEmail(String email) throws Exception {
+        UUID ownerId = UUID.randomUUID();
+        UUID businessId = UUID.randomUUID();
+        RealPipe pipe = realPipe(ownerId, false);
+
+        pipe.consumer().onEvent(record(businessId.toString(),
+                payload(businessId, "APPROVED", ownerId, null, "\"" + email + "\"")));
+
+        verify(pipe.notifications()).save(any());
+        verify(pipe.outbox(), never()).enqueueAll(any());
+    }
+
+    @Test
+    void ownerEmailQua500KyTu_vanLuuInApp_chiQueuePush() throws Exception {
+        UUID ownerId = UUID.randomUUID();
+        UUID businessId = UUID.randomUUID();
+        RealPipe pipe = realPipe(ownerId, true);
+        String longEmail = "a".repeat(488) + "@example.test"; // 501 ký tự
+
+        pipe.consumer().onEvent(record(businessId.toString(),
+                payload(businessId, "REJECTED", ownerId, "Thieu giay phep", "\"" + longEmail + "\"")));
+
+        verify(pipe.notifications()).save(any());
+        assertThat(enqueued(pipe.outbox())).singleElement()
+                .satisfies(d -> assertThat(d.channel()).isEqualTo(NotificationChannel.PUSH));
+    }
+
+    @Test
+    void ownerEmailHopLe_coKhoangTrang_stripRoiQueueEmail() throws Exception {
+        UUID ownerId = UUID.randomUUID();
+        UUID businessId = UUID.randomUUID();
+        RealPipe pipe = realPipe(ownerId, false);
+
+        pipe.consumer().onEvent(record(businessId.toString(),
+                payload(businessId, "APPROVED", ownerId, null, "\"  owner@example.test \"")));
+
+        assertThat(enqueued(pipe.outbox())).singleElement().satisfies(d -> {
+            assertThat(d.channel()).isEqualTo(NotificationChannel.EMAIL);
+            assertThat(d.recipient()).isEqualTo("owner@example.test");
+        });
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"null", "\"\"", "\"   \"", "123"})
+    void ownerEmailTrongHoacLaSo_khongVo(String emailJson) throws Exception {
+        UUID ownerId = UUID.randomUUID();
+        UUID businessId = UUID.randomUUID();
+        RealPipe pipe = realPipe(ownerId, false);
+
+        pipe.consumer().onEvent(record(businessId.toString(),
+                payload(businessId, "APPROVED", ownerId, null, emailJson)));
+
+        verify(pipe.notifications()).save(any());
+        verify(pipe.outbox(), never()).enqueueAll(any());
+    }
+
+    // ===== message exception khong lo payload / ownerEmail =====
+
+    private static final String SECRET_EMAIL = "secret.owner@example.test";
+
+    @Test
+    void rejectedKhongReason_messageKhongChuaPayload() {
+        UUID businessId = UUID.randomUUID();
+        assertThatThrownBy(() -> consumer.onEvent(record(businessId.toString(),
+                payload(businessId, "REJECTED", UUID.randomUUID(), null, "\"" + SECRET_EMAIL + "\""))))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageStartingWith("REJECTED khong co reason")
+                .hasMessageContaining("ownerEmail")
+                .hasMessageContaining("len=")
+                .hasMessageNotContaining("secret.owner")
+                .hasMessageNotContaining("Cong ty ABC");
+    }
+
+    @Test
+    void thieuField_messageChiCoTenKey() {
+        UUID businessId = UUID.randomUUID();
+        String noCompany = "{\"eventId\":\"" + UUID.randomUUID() + "\",\"businessId\":\"" + businessId
+                + "\",\"decision\":\"APPROVED\",\"ownerEmail\":\"" + SECRET_EMAIL + "\"}";
+        assertThatThrownBy(() -> consumer.onEvent(record(businessId.toString(), noCompany)))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageStartingWith("Thieu companyName")
+                .hasMessageContaining("ownerEmail")
+                .hasMessageNotContaining("secret.owner");
+    }
+
+    @Test
+    void uuidSai_messageKhongInGiaTri() {
+        String badUuid = "{\"eventId\":\"" + SECRET_EMAIL + "\"}";
+        assertThatThrownBy(() -> consumer.onEvent(record("k", badUuid)))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageStartingWith("eventId khong phai UUID")
+                .hasMessageNotContaining("secret.owner");
+    }
+
+    @Test
+    void jsonHong_coEmail_messageKhongChuaSource() {
+        String broken = "{\"ownerEmail\":\"" + SECRET_EMAIL + "\", hong";
+        assertThatThrownBy(() -> consumer.onEvent(record("k", broken)))
+                .isInstanceOf(Exception.class)
+                .satisfies(e -> assertThat(String.valueOf(e.getMessage())).doesNotContain("secret.owner"));
+        verify(sender, never()).send(any());
+    }
+
+    private String payload(UUID businessId, String decision, UUID ownerUserId, String reason, String emailJson) {
+        return "{\"eventId\":\"" + UUID.randomUUID() + "\",\"businessId\":\"" + businessId
+                + "\",\"decision\":\"" + decision + "\",\"companyName\":\"Cong ty ABC\""
+                + ",\"ownerUserId\":" + (ownerUserId == null ? "null" : "\"" + ownerUserId + "\"")
+                + ",\"ownerEmail\":" + emailJson
+                + (reason == null ? "" : ",\"reason\":\"" + reason + "\"") + "}";
     }
 
     private String payload(UUID businessId, String decision, UUID ownerUserId, String reason) {
