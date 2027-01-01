@@ -33,6 +33,12 @@ class InternalNotificationControllerMaskEmailTest {
     }
 
     @Test
+    void domainCoRacPhiaSau_chiGiuDenKyTuLaDauTien() {
+        assertThat(InternalNotificationController.maskEmail("x@gmail.com nguyen.van.a.0901234567"))
+                .isEqualTo("x***@gmail.com (len=35)");
+    }
+
+    @Test
     void domainRatDai_biCat() {
         String masked = InternalNotificationController.maskEmail("ab@" + "d".repeat(600));
         assertThat(masked).endsWith("... (len=603)").hasSizeLessThan(100);

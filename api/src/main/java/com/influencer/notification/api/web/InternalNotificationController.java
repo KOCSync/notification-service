@@ -98,7 +98,8 @@ public class InternalNotificationController {
         int at = email.lastIndexOf('@');
         String local = at >= 0 ? email.substring(0, at) : email;
         String head = safe(local.substring(0, Math.min(2, local.length())));
-        String domain = at >= 0 ? "@" + safe(email.substring(at + 1)) : "";
+        // Domain chi giu den ky tu khong hop le dau tien: phan rac phia sau co the chua PII.
+        String domain = at >= 0 ? "@" + email.substring(at + 1).replaceFirst("(?s)[^A-Za-z0-9.-].*$", "") : "";
         if (domain.length() > 65) {
             domain = domain.substring(0, 65) + "...";
         }
