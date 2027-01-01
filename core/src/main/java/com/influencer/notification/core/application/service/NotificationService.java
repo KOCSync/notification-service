@@ -6,6 +6,7 @@ import com.influencer.notification.core.application.port.out.DeviceTokenReposito
 import com.influencer.notification.core.application.port.out.NotificationDeliveryOutboxPort;
 import com.influencer.notification.core.application.port.out.NotificationRepositoryPort;
 import com.influencer.notification.core.domain.exception.NotificationNotFoundException;
+import com.influencer.notification.core.domain.model.EmailAddresses;
 import com.influencer.notification.core.domain.model.Notification;
 import com.influencer.notification.core.domain.model.NotificationChannel;
 import com.influencer.notification.core.domain.model.NotificationDelivery;
@@ -24,6 +25,9 @@ import java.util.UUID;
  * giu nguyen deliveryId qua retry de provider/client co the dedupe.</p>
  */
 public class NotificationService implements SendNotificationUseCase, GetNotificationQuery {
+
+    /** System.Logger (JDK) — core khong phu thuoc framework; Spring Boot bridge JUL sang SLF4J. */
+    private static final System.Logger log = System.getLogger(NotificationService.class.getName());
 
     private final NotificationRepositoryPort notifications;
     private final DeviceTokenRepositoryPort deviceTokens;
@@ -61,15 +65,34 @@ public class NotificationService implements SendNotificationUseCase, GetNotifica
                 .map(token -> NotificationDelivery.create(saved.getId(),
                         NotificationChannel.PUSH, token, clock.instant()))
                 .forEach(deliveries::add);
-        if (command.email() != null && !command.email().isBlank()) {
+        String email = usableEmail(command);
+        if (email != null) {
             deliveries.add(NotificationDelivery.create(saved.getId(),
-                    NotificationChannel.EMAIL, command.email(), clock.instant()));
+                    NotificationChannel.EMAIL, email, clock.instant()));
         }
         if (!deliveries.isEmpty()) {
             deliveryOutbox.enqueueAll(deliveries);
         }
         String status = deliveries.isEmpty() ? "IN_APP_ONLY" : "QUEUED";
         return new SendResult(0, 0, saved.getId(), deliveries.size(), status);
+    }
+
+    /**
+     * Email dung duoc cho kenh EMAIL, hoac null. Email sai dinh dang / qua 500 ky tu KHONG lam hong
+     * thong bao (REST lan Kafka): bo kenh email, log warn voi email da che, van luu in-app + push.
+     */
+    private static String usableEmail(SendCommand command) {
+        String email = EmailAddresses.normalize(command.email());
+        if (email == null) {
+            return null;
+        }
+        var reason = EmailAddresses.rejectReason(email);
+        if (reason.isEmpty()) {
+            return email;
+        }
+        log.log(System.Logger.Level.WARNING, "Bo kenh email cho userId={0}: {1} (email={2})",
+                command.userId(), reason.get(), EmailAddresses.mask(email));
+        return null;
     }
 
     @Override

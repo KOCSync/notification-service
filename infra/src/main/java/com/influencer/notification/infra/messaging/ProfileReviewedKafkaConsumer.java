@@ -1,7 +1,9 @@
 package com.influencer.notification.infra.messaging;
 
+import com.fasterxml.jackson.core.StreamReadFeature;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.json.JsonMapper;
 import com.influencer.notification.core.application.port.in.SendNotificationUseCase;
 import com.influencer.notification.infra.persistence.repository.ProfileReviewKafkaInboxJpaRepository;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
@@ -12,6 +14,8 @@ import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
@@ -26,6 +30,8 @@ import java.util.UUID;
  * companyName, ownerUserId, ownerEmail, reason?, adminId, reviewedAt}.
  * ownerUserId null (ho so cu truoc migration 010) → bo qua, khong DLT.
  * Decision/JSON sai → IllegalArgumentException → DLT (config ProfileReviewKafkaConfig).
+ * ownerEmail sai dinh dang / qua 500 ky tu → NotificationService bo kenh email, van luu in-app
+ * (cung luat REST). Message exception/log KHONG chua payload (co ownerEmail): chi ten field + do dai.
  */
 @Component
 @ConditionalOnProperty(name = "app.profile-review.kafka-consumer-enabled",
@@ -37,7 +43,9 @@ public class ProfileReviewedKafkaConsumer {
 
     private final SendNotificationUseCase sender;
     private final ProfileReviewKafkaInboxJpaRepository inbox;
-    private final ObjectMapper mapper = new ObjectMapper();
+    /** Khong dinh kem source vao JsonParseException — tranh lo payload (ownerEmail) vao log/DLT header. */
+    private final ObjectMapper mapper = JsonMapper.builder()
+            .disable(StreamReadFeature.INCLUDE_SOURCE_IN_LOCATION).build();
 
     public ProfileReviewedKafkaConsumer(SendNotificationUseCase sender,
                                         ProfileReviewKafkaInboxJpaRepository inbox) {
@@ -48,7 +56,7 @@ public class ProfileReviewedKafkaConsumer {
     @KafkaListener(topics = TOPIC, groupId = "notification-profile-review")
     @Transactional
     public void onEvent(ConsumerRecord<String, String> record) throws Exception {
-        JsonNode node = mapper.readTree(record.value());
+        JsonNode node = parse(record.value());
 
         UUID eventId = requiredUuid(node, "eventId");
         UUID businessId = requiredUuid(node, "businessId");
@@ -63,7 +71,8 @@ public class ProfileReviewedKafkaConsumer {
             throw new IllegalArgumentException("Decision khong hop le: " + decision);
         }
         if ("REJECTED".equals(decision) && (reason == null || reason.isBlank())) {
-            throw new IllegalArgumentException("REJECTED khong co reason: " + record.value());
+            throw new IllegalArgumentException("REJECTED khong co reason: eventId=" + eventId
+                    + " businessId=" + businessId + " " + shape(node, record.value()));
         }
 
         int claimed = inbox.claimIfAbsent(
@@ -79,19 +88,20 @@ public class ProfileReviewedKafkaConsumer {
                     record.key());
             return;
         }
+        UUID ownerId = uuid("ownerUserId", ownerUserId);
         String email = node.path("ownerEmail").asText(null);
         Map<String, String> data = Map.of("businessId", businessId.toString());
 
         switch (decision) {
             case "APPROVED" -> sender.send(new SendNotificationUseCase.SendCommand(
-                    UUID.fromString(ownerUserId),
+                    ownerId,
                     "Hồ sơ doanh nghiệp đã được duyệt",
                     "Hồ sơ \"" + companyName + "\" của bạn đã được duyệt. Bạn có thể bắt đầu mời KOC "
                             + "tham gia chiến dịch.",
                     "BUSINESS_PROFILE_APPROVED", data, email));
             case "REJECTED" -> {
                 sender.send(new SendNotificationUseCase.SendCommand(
-                        UUID.fromString(ownerUserId),
+                        ownerId,
                         "Hồ sơ doanh nghiệp bị từ chối",
                         "Hồ sơ \"" + companyName + "\" của bạn bị từ chối. Lý do: " + reason
                                 + ". Vui lòng chỉnh sửa và gửi duyệt lại.",
@@ -105,17 +115,40 @@ public class ProfileReviewedKafkaConsumer {
     private String requiredText(JsonNode node, String field) {
         String value = node.path(field).asText(null);
         if (value == null || value.isBlank()) {
-            throw new IllegalArgumentException("Thieu " + field + " trong payload: " + node);
+            throw new IllegalArgumentException("Thieu " + field + " trong payload " + shape(node, null));
         }
         return value;
     }
 
+    /** Mo ta payload de debug ma khong lo gia tri: danh sach key + do dai chuoi goc (neu co). */
+    static String shape(JsonNode node, String raw) {
+        List<String> keys = new ArrayList<>();
+        node.fieldNames().forEachRemaining(keys::add);
+        return "(keys=" + keys + (raw == null ? "" : ", len=" + raw.length()) + ")";
+    }
+
+    /**
+     * JSON hong -> IllegalArgumentException (khong retry, vao thang DLT), KHONG kem cause:
+     * message JsonParseException co token loi, co the la mot doan ownerEmail.
+     */
+    private JsonNode parse(String raw) {
+        try {
+            return mapper.readTree(raw);
+        } catch (Exception invalid) {
+            throw new IllegalArgumentException("Payload khong phai JSON hop le (len="
+                    + (raw == null ? 0 : raw.length()) + ")");
+        }
+    }
+
     private UUID requiredUuid(JsonNode node, String field) {
-        String value = requiredText(node, field);
+        return uuid(field, requiredText(node, field));
+    }
+
+    private static UUID uuid(String field, String value) {
         try {
             return UUID.fromString(value);
         } catch (IllegalArgumentException invalid) {
-            throw new IllegalArgumentException(field + " khong phai UUID: " + value, invalid);
+            throw new IllegalArgumentException(field + " khong phai UUID (len=" + value.length() + ")", invalid);
         }
     }
 }

@@ -198,6 +198,50 @@ class NotificationServiceTest {
         assertThat(notifications.store).hasSize(1);
     }
 
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"not-an-email", "a@", "a@@example.test",
+            "koc@example..test", "koc@example.test\nBcc: x@example.test"})
+    void sendEmailSaiDinhDang_vanLuuInApp_boKenhEmail(String email) {
+        var result = service.send(new SendNotificationUseCase.SendCommand(
+                USER_A, "T", "B", null, null, email));
+
+        assertThat(result.queued()).isZero();
+        assertThat(result.status()).isEqualTo("IN_APP_ONLY");
+        assertThat(outbox.deliveries).isEmpty();
+        assertThat(notifications.store).hasSize(1);
+    }
+
+    @Test
+    void sendEmailQua500KyTu_vanLuuInApp_boKenhEmail() {
+        var result = service.send(new SendNotificationUseCase.SendCommand(
+                USER_A, "T", "B", null, null, "a".repeat(488) + "@example.test"));
+
+        assertThat(result.status()).isEqualTo("IN_APP_ONLY");
+        assertThat(outbox.deliveries).isEmpty();
+        assertThat(notifications.store).hasSize(1);
+    }
+
+    @Test
+    void sendEmailSai_coDevice_chiQueuePush() {
+        deviceTokens.save(DeviceToken.create(USER_A, "fcm-1", "ANDROID", NOW));
+
+        var result = service.send(new SendNotificationUseCase.SendCommand(
+                USER_A, "T", "B", null, null, "not-an-email"));
+
+        assertThat(result.queued()).isEqualTo(1);
+        assertThat(outbox.deliveries).extracting(NotificationDelivery::channel)
+                .containsExactly(NotificationChannel.PUSH);
+    }
+
+    @Test
+    void sendEmailCoKhoangTrang2Dau_stripRoiQueue() {
+        service.send(new SendNotificationUseCase.SendCommand(
+                USER_A, "T", "B", null, null, "  owner@example.test "));
+
+        assertThat(outbox.deliveries).singleElement()
+                .satisfies(d -> assertThat(d.recipient()).isEqualTo("owner@example.test"));
+    }
+
     @Test
     void sendCoPushVaEmail_queueTungRecipient() {
         deviceTokens.save(DeviceToken.create(USER_A, "fcm-1", "ANDROID", NOW));
