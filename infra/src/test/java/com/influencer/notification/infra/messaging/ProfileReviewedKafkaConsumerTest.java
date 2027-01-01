@@ -157,9 +157,9 @@ class ProfileReviewedKafkaConsumerTest {
     }
 
     @Test
-    void jsonLoi_retryRoiQuaDlt() {
+    void jsonLoi_quaThangDltKhongRetry() {
         assertThatThrownBy(() -> consumer.onEvent(record("key", "khong-phai-json")))
-                .isInstanceOf(Exception.class);
+                .isExactlyInstanceOf(IllegalArgumentException.class);
         verify(inbox, never()).claimIfAbsent(any(), anyString(), anyInt(), anyLong());
         verify(sender, never()).send(any());
     }
@@ -291,8 +291,31 @@ class ProfileReviewedKafkaConsumerTest {
     void jsonHong_coEmail_messageKhongChuaSource() {
         String broken = "{\"ownerEmail\":\"" + SECRET_EMAIL + "\", hong";
         assertThatThrownBy(() -> consumer.onEvent(record("k", broken)))
-                .isInstanceOf(Exception.class)
-                .satisfies(e -> assertThat(String.valueOf(e.getMessage())).doesNotContain("secret.owner"));
+                // IllegalArgumentException -> khong retry, vao thang DLT; khong kem cause (token loi).
+                .isExactlyInstanceOf(IllegalArgumentException.class)
+                .hasNoCause()
+                .hasMessage("Payload khong phai JSON hop le (len=" + broken.length() + ")");
+        verify(sender, never()).send(any());
+    }
+
+    @Test
+    void jsonHong_tokenLaChuaEmail_khongLo() {
+        String broken = "{\"ownerEmail\": secret.owner@example.test}";
+        assertThatThrownBy(() -> consumer.onEvent(record("k", broken)))
+                .isExactlyInstanceOf(IllegalArgumentException.class)
+                .hasNoCause()
+                .hasMessageNotContaining("secret");
+    }
+
+    @Test
+    void ownerUserIdSaiUuid_messageKhongInGiaTri() {
+        UUID businessId = UUID.randomUUID();
+        String p = payload(businessId, "APPROVED", null, null).replace("\"ownerUserId\":null",
+                "\"ownerUserId\":\"" + SECRET_EMAIL + "\"");
+        assertThatThrownBy(() -> consumer.onEvent(record(businessId.toString(), p)))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageStartingWith("ownerUserId khong phai UUID")
+                .hasMessageNotContaining("secret.owner");
         verify(sender, never()).send(any());
     }
 

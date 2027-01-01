@@ -56,7 +56,7 @@ public class ProfileReviewedKafkaConsumer {
     @KafkaListener(topics = TOPIC, groupId = "notification-profile-review")
     @Transactional
     public void onEvent(ConsumerRecord<String, String> record) throws Exception {
-        JsonNode node = mapper.readTree(record.value());
+        JsonNode node = parse(record.value());
 
         UUID eventId = requiredUuid(node, "eventId");
         UUID businessId = requiredUuid(node, "businessId");
@@ -88,19 +88,20 @@ public class ProfileReviewedKafkaConsumer {
                     record.key());
             return;
         }
+        UUID ownerId = uuid("ownerUserId", ownerUserId);
         String email = node.path("ownerEmail").asText(null);
         Map<String, String> data = Map.of("businessId", businessId.toString());
 
         switch (decision) {
             case "APPROVED" -> sender.send(new SendNotificationUseCase.SendCommand(
-                    UUID.fromString(ownerUserId),
+                    ownerId,
                     "Hồ sơ doanh nghiệp đã được duyệt",
                     "Hồ sơ \"" + companyName + "\" của bạn đã được duyệt. Bạn có thể bắt đầu mời KOC "
                             + "tham gia chiến dịch.",
                     "BUSINESS_PROFILE_APPROVED", data, email));
             case "REJECTED" -> {
                 sender.send(new SendNotificationUseCase.SendCommand(
-                        UUID.fromString(ownerUserId),
+                        ownerId,
                         "Hồ sơ doanh nghiệp bị từ chối",
                         "Hồ sơ \"" + companyName + "\" của bạn bị từ chối. Lý do: " + reason
                                 + ". Vui lòng chỉnh sửa và gửi duyệt lại.",
@@ -126,8 +127,24 @@ public class ProfileReviewedKafkaConsumer {
         return "(keys=" + keys + (raw == null ? "" : ", len=" + raw.length()) + ")";
     }
 
+    /**
+     * JSON hong -> IllegalArgumentException (khong retry, vao thang DLT), KHONG kem cause:
+     * message JsonParseException co token loi, co the la mot doan ownerEmail.
+     */
+    private JsonNode parse(String raw) {
+        try {
+            return mapper.readTree(raw);
+        } catch (Exception invalid) {
+            throw new IllegalArgumentException("Payload khong phai JSON hop le (len="
+                    + (raw == null ? 0 : raw.length()) + ")");
+        }
+    }
+
     private UUID requiredUuid(JsonNode node, String field) {
-        String value = requiredText(node, field);
+        return uuid(field, requiredText(node, field));
+    }
+
+    private static UUID uuid(String field, String value) {
         try {
             return UUID.fromString(value);
         } catch (IllegalArgumentException invalid) {
