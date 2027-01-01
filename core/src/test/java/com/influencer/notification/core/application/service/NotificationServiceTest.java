@@ -108,6 +108,39 @@ class NotificationServiceTest {
     }
 
     @Test
+    void listPageLonNhatKhongTran_offsetDung() {
+        // 21474836 * 100 = 2_147_483_600 <= Integer.MAX_VALUE -> hop le, khong am.
+        GetNotificationQuery.NotificationPage page = service.list(USER_A, 21_474_836, 100);
+        assertThat(page.page()).isEqualTo(21_474_836);
+        assertThat(notifications.lastOffset).isEqualTo(2_147_483_600);
+    }
+
+    @Test
+    void listPageTranInt_nemIllegalArgument_khongGoiDb() {
+        assertThatThrownBy(() -> service.list(USER_A, 21_474_837, 100))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> service.list(USER_A, Integer.MAX_VALUE, 100))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThat(notifications.lastOffset).isNull();
+    }
+
+    @Test
+    void sendDataCoKyTuDieuKhien_escapeDungChuanJson() {
+        service.send(USER_A, "T", "B", null,
+                Map.of("note", "a\"b\\c\nd\re\tf\bg\fh\u0001i\u001fj"));
+
+        assertThat(notifications.store.get(0).getData())
+                .isEqualTo("{\"note\":\"a\\\"b\\\\c\\nd\\re\\tf\\bg\\fh\\u0001i\\u001fj\"}");
+    }
+
+    @Test
+    void sendDataUnicodeKhongDieuKhien_giuNguyen() {
+        service.send(USER_A, "T", "B", null, Map.of("k\"ey", "Đơn 🎉 \u007f"));
+
+        assertThat(notifications.store.get(0).getData()).isEqualTo("{\"k\\\"ey\":\"Đơn 🎉 \u007f\"}");
+    }
+
+    @Test
     void listChiLayCuaUserGoi() {
         notifications.save(Notification.create(USER_A, "Cua A", "B", null, null, NOW));
         notifications.save(Notification.create(USER_B, "Cua B", "B", null, null, NOW));
@@ -183,6 +216,7 @@ class NotificationServiceTest {
     /** Fake nho — khong JPA/Mockito (core pure Java). */
     private static final class InMemoryNotifications implements NotificationRepositoryPort {
         private final List<Notification> store = new ArrayList<>();
+        private Integer lastOffset;
 
         @Override
         public Notification save(Notification notification) {
@@ -200,6 +234,7 @@ class NotificationServiceTest {
 
         @Override
         public List<Notification> findByUserId(UUID userId, int offset, int limit) {
+            lastOffset = offset;
             return store.stream()
                     .sorted(Comparator.comparing(Notification::getCreatedAt).reversed())
                     .filter(n -> n.getUserId().equals(userId))

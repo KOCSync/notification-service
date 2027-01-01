@@ -1,7 +1,6 @@
 package com.influencer.notification.api.web.request;
 
 import com.influencer.notification.core.domain.model.Notification;
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -121,7 +120,6 @@ class NotificationRequestTest extends ApiWebMvcTestBase {
         }
 
         @Test
-        @Disabled("BUG: page*size tràn int (vd. page=21474837,size=100) -> offset âm truyền xuống DB (lỗi 500) — cần chặn 400 hoặc kẹp page")
         void pageQuaLon_khongTaoOffsetAm() throws Exception {
             mvc.perform(get(BASE).param("page", "21474837").param("size", "100").with(user(ME)))
                     .andExpect(status().is4xxClientError());
