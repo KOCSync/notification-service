@@ -263,10 +263,25 @@ class InternalSendRequestTest extends ApiWebMvcTestBase {
             send(body("\"" + USER + "\"", title, "\"b\"", null)).andExpect(malformed());
         }
 
+        /** Số/boolean vào field String → 400 REQ_002, không tự đổi thành chuỗi (StrictJsonMvcConfig). */
+        @ParameterizedTest
+        @ValueSource(strings = {"123", "1.5", "true", "false"})
+        void titleHoacBodyLaSoHoacBoolean_400Req002(String raw) throws Exception {
+            send(body("\"" + USER + "\"", raw, "\"b\"", null)).andExpect(malformed());
+            send(body("\"" + USER + "\"", "\"t\"", raw, null)).andExpect(malformed());
+            verifyNoInteractions(notificationRepo);
+        }
+
+        @ParameterizedTest
+        @ValueSource(strings = {"\"type\":1", "\"type\":true", "\"email\":123", "\"email\":false"})
+        void typeHoacEmailLaSoHoacBoolean_400Req002(String extra) throws Exception {
+            send(valid(extra)).andExpect(malformed());
+            verifyNoInteractions(notificationRepo);
+        }
+
         @Test
-        void titleLaSo_JacksonEpThanhChuoi_nhan() throws Exception {
-            // Hành vi hiện tại: Jackson ép scalar (số/boolean) sang String.
-            send(body("\"" + USER + "\"", "123", "true", null)).andExpect(status().isOk());
+        void titleLaChuoiSo_vanNhan() throws Exception {
+            send(body("\"" + USER + "\"", "\"123\"", "\"true\"", null)).andExpect(status().isOk());
             Notification saved = savedNotification();
             assertThat(saved.getTitle()).isEqualTo("123");
             assertThat(saved.getBody()).isEqualTo("true");
@@ -287,9 +302,16 @@ class InternalSendRequestTest extends ApiWebMvcTestBase {
             send(valid("\"data\":" + data)).andExpect(malformed());
         }
 
+        @ParameterizedTest
+        @ValueSource(strings = {"{\"amount\":1000}", "{\"ok\":true}", "{\"rate\":1.5}", "{\"a\":\"x\",\"b\":2}"})
+        void dataGiaTriSoHoacBoolean_400Req002(String data) throws Exception {
+            send(valid("\"data\":" + data)).andExpect(malformed());
+            verifyNoInteractions(notificationRepo);
+        }
+
         @Test
-        void dataGiaTriSo_JacksonEpThanhChuoi_nhan() throws Exception {
-            send(valid("\"data\":{\"amount\":1000,\"ok\":true}")).andExpect(status().isOk());
+        void dataGiaTriChuoi_vanNhan() throws Exception {
+            send(valid("\"data\":{\"amount\":\"1000\",\"ok\":\"true\"}")).andExpect(status().isOk());
             assertThat(savedNotification().getData()).isEqualTo("{\"amount\":\"1000\",\"ok\":\"true\"}");
         }
 

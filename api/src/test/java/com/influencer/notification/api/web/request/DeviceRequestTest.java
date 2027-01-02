@@ -129,13 +129,13 @@ class DeviceRequestTest extends ApiWebMvcTestBase {
         }
 
         @ParameterizedTest
-        @ValueSource(strings = {"{}", "[]", "[\"a\"]"})
+        @ValueSource(strings = {"{}", "[]", "[\"a\"]", "12345", "1.5", "true"})
         void tokenSaiKieu_400Req002(String token) throws Exception {
             register("{\"token\":" + token + "}").andExpect(malformed());
         }
 
         @ParameterizedTest
-        @ValueSource(strings = {"\"WEB\"", "\"\"", "\"  \"", "\"WINDOWS\"", "\"ANDROID_TV\"", "\"IOS,ANDROID\"", "1"})
+        @ValueSource(strings = {"\"WEB\"", "\"\"", "\"  \"", "\"WINDOWS\"", "\"ANDROID_TV\"", "\"IOS,ANDROID\""})
         void platformKhongHopLe_400Req001(String platform) throws Exception {
             register("{\"token\":\"t\",\"platform\":" + platform + "}").andExpect(validation())
                     .andExpect(jsonPath("$.message").value("platform must be ANDROID or IOS"));
@@ -143,7 +143,7 @@ class DeviceRequestTest extends ApiWebMvcTestBase {
         }
 
         @ParameterizedTest
-        @ValueSource(strings = {"{}", "[]"})
+        @ValueSource(strings = {"{}", "[]", "1", "true"})
         void platformSaiKieu_400Req002(String platform) throws Exception {
             register("{\"token\":\"t\",\"platform\":" + platform + "}").andExpect(malformed());
         }
