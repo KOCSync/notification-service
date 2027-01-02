@@ -5,6 +5,7 @@ import com.influencer.notification.api.security.SecurityConfig;
 import com.influencer.notification.api.web.DeviceController;
 import com.influencer.notification.api.web.InternalNotificationController;
 import com.influencer.notification.api.web.NotificationController;
+import com.influencer.notification.api.web.StrictJsonMvcConfig;
 import com.influencer.notification.api.web.error.GlobalExceptionHandler;
 import com.influencer.notification.core.application.port.out.DeviceTokenRepositoryPort;
 import com.influencer.notification.core.application.port.out.NotificationDeliveryOutboxPort;
@@ -65,7 +66,7 @@ public abstract class ApiWebMvcTestBase {
     static final MediaType JSON = MediaType.APPLICATION_JSON;
 
     @TestConfiguration
-    @Import({SecurityConfig.class, GlobalExceptionHandler.class, InternalSecretInterceptor.class,
+    @Import({SecurityConfig.class, GlobalExceptionHandler.class, InternalSecretInterceptor.class, StrictJsonMvcConfig.class,
             NotificationController.class, DeviceController.class, InternalNotificationController.class})
     static class Wiring {
         @Bean
